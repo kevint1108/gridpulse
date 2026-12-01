@@ -1,9 +1,8 @@
 import Graphic from '@arcgis/core/Graphic.js';
 import Point from '@arcgis/core/geometry/Point.js';
 import FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
-import SimpleRenderer from '@arcgis/core/renderers/SimpleRenderer.js';
-import SimpleMarkerSymbol from '@arcgis/core/symbols/SimpleMarkerSymbol.js';
 import type { Asset } from '../../types/grid';
+import { createStatusRenderer } from './statusStyle';
 
 /** Flattens one domain Asset into an ArcGIS Graphic (geometry + attribute table row). */
 function toGraphic(asset: Asset, index: number): Graphic {
@@ -28,8 +27,7 @@ function toGraphic(asset: Asset, index: number): Graphic {
 
 /**
  * Client-side FeatureLayer built from in-memory assets.
- * A FeatureLayer (not a GraphicsLayer) so US-2 can style it with a
- * renderer keyed on the `status` field, and US-3 can query and highlight it.
+ * Styled by status (color + shape + size) via a UniqueValueRenderer.
  */
 export function createAssetLayer(assets: readonly Asset[]): FeatureLayer {
   return new FeatureLayer({
@@ -49,14 +47,6 @@ export function createAssetLayer(assets: readonly Asset[]): FeatureLayer {
       { name: 'temperatureC', type: 'double' },
       { name: 'recordedAt', type: 'string' },
     ],
-    // Temporary single-color style; replaced by a status-based renderer in US-2.
-    renderer: new SimpleRenderer({
-      symbol: new SimpleMarkerSymbol({
-        style: 'circle',
-        size: 12,
-        color: '#2563eb',
-        outline: { color: 'white', width: 1.5 },
-      }),
-    }),
+    renderer: createStatusRenderer(),
   });
 }

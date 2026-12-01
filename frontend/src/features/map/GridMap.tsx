@@ -1,3 +1,4 @@
+import '@arcgis/map-components/components/arcgis-legend';
 import '@arcgis/map-components/components/arcgis-map';
 import '@arcgis/map-components/components/arcgis-zoom';
 import { isAbortError } from '@arcgis/core/core/promiseUtils.js';
@@ -52,6 +53,7 @@ export function GridMap({ assets }: GridMapProps) {
       onarcgisViewReadyChange={(event) => setMapElement(event.target)}
     >
       <arcgis-zoom slot="top-left" />
+      <arcgis-legend slot="bottom-left" />
     </arcgis-map>
   );
 }
