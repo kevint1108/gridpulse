@@ -9,3 +9,25 @@ arcgis-map {
   display: block;
   height: 100%;
 }
+
+.app {
+  position: relative;
+  height: 100%;
+}
+
+.map-status {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+.map-status--error {
+  background: #fef2f2;
+  color: #991b1b;
+}
