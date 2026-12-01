@@ -2,9 +2,11 @@ import '@arcgis/map-components/components/arcgis-legend';
 import '@arcgis/map-components/components/arcgis-map';
 import '@arcgis/map-components/components/arcgis-zoom';
 import { isAbortError } from '@arcgis/core/core/promiseUtils.js';
-import { useEffect, useState } from 'react';
+import type FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
+import type FeatureLayerView from '@arcgis/core/views/layers/FeatureLayerView.js';
+import { useEffect, useRef, useState } from 'react';
 import type { Asset } from '../../types/grid';
-import { createAssetLayer } from './assetLayer';
+import { createAssetLayer, objectIdOf  } from './assetLayer';
 
 /** Redlands, California: center of the mock grid. [longitude, latitude] */
 const INITIAL_CENTER = [-117.19, 34.07];
@@ -12,38 +14,74 @@ const INITIAL_ZOOM = 11;
 
 interface GridMapProps {
   readonly assets: readonly Asset[];
+  readonly selectedAssetId: string | null;
+  /** Called with an asset id when one is clicked, or null when empty map is clicked. */
+  readonly onSelectAsset: (assetId: string | null) => void;
 }
 
-export function GridMap({ assets }: GridMapProps) {
-  // Set once the map's view is ready; drives the effect below.
+/** Interrupted map operations (e.g. a goTo cut short) reject with AbortError: not a real failure. */
+function logUnlessAborted(message: string) {
+  return (error: unknown) => {
+    if (!isAbortError(error)) console.error(message, error);
+  };
+}
+
+export function GridMap({ assets, selectedAssetId, onSelectAsset }: GridMapProps) {
+  // Set once the map's view is ready; drives the effects below.
   const [mapElement, setMapElement] = useState<HTMLArcgisMapElement | null>(null);
 
+  // The current layer. A ref, not state: it is never rendered, so changing it
+  // should not trigger a re-render.
+  const layerRef = useRef<FeatureLayer | null>(null);
+
+  // Effect 1: create the asset layer and zoom to fit.
   useEffect(() => {
     if (!mapElement || assets.length === 0) return;
 
     let cancelled = false;
     const layer = createAssetLayer(assets);
+    layerRef.current = layer;
     mapElement.map?.add(layer);
 
-    // Zoom so every asset is visible, with some padding around them.
     layer
       .queryExtent()
       .then(({ extent }) => {
         if (!cancelled && extent) return mapElement.goTo(extent.expand(1.4));
       })
-      .catch((error: unknown) => {
-        if (!cancelled && !isAbortError(error)) {
-          console.error('Failed to zoom to grid assets', error);
-        }
-      });
+      .catch(logUnlessAborted('Failed to zoom to grid assets'));
 
-    // Cleanup: runs before the next effect and on unmount. No leaked layers.
     return () => {
       cancelled = true;
+      layerRef.current = null;
       mapElement.map?.remove(layer);
       layer.destroy();
     };
   }, [mapElement, assets]);
+
+  // Effect 2: highlight the selected asset. Declared after Effect 1, so the layer exists.
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (!mapElement || !layer || !selectedAssetId) return;
+
+    const objectId = objectIdOf(assets, selectedAssetId);
+    if (objectId === undefined) return;
+
+    let cancelled = false;
+    let highlight: { remove(): void } | undefined;
+
+    mapElement
+      .whenLayerView(layer)
+      .then((layerView) => {
+        if (!cancelled) highlight = (layerView as FeatureLayerView).highlight(objectId);
+      })
+      .catch(logUnlessAborted('Failed to highlight asset'));
+
+    // Remove the old highlight before highlighting a new asset (or on deselect).
+    return () => {
+      cancelled = true;
+      highlight?.remove();
+    };
+  }, [mapElement, assets, selectedAssetId]);
 
   return (
     <arcgis-map
@@ -51,6 +89,27 @@ export function GridMap({ assets }: GridMapProps) {
       center={INITIAL_CENTER}
       zoom={INITIAL_ZOOM}
       onarcgisViewReadyChange={(event) => setMapElement(event.target)}
+      onarcgisViewClick={(event) => {
+        const layer = layerRef.current;
+        if (!mapElement || !layer) return;
+
+        // Ask the map what is under the click, limited to our asset layer.
+        mapElement
+          .hitTest(event.detail, { include: [layer] })
+          .then((response) => {
+            for (const result of response.results) {
+              if (result.type === 'graphic') {
+                const assetId: unknown = result.graphic.attributes?.assetId;
+                if (typeof assetId === 'string') {
+                  onSelectAsset(assetId);
+                  return;
+                }
+              }
+            }
+            onSelectAsset(null); // clicked empty map: deselect
+          })
+          .catch(logUnlessAborted('Hit test failed'));
+      }}
     >
       <arcgis-zoom slot="top-left" />
       <arcgis-legend slot="bottom-left" />

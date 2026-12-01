@@ -4,6 +4,16 @@ import FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
 import type { Asset } from '../../types/grid';
 import { createStatusRenderer } from './statusStyle';
 
+
+/** OnjectIDs are 1-based position in the assets array. One rule, used everywhere */
+const toObjectId = (index: number): number => index + 1;
+
+/** Finds the layer onjectId for a domain asset id (needed to highlight it). */
+export function objectIdOf(assets: readonly Asset[], assetId: string): number | undefined {
+    const index = assets.findIndex((asset) => asset.id === assetId);
+    return index === -1 ? undefined : toObjectId(index);
+}
+
 /** Flattens one domain Asset into an ArcGIS Graphic (geometry + attribute table row). */
 function toGraphic(asset: Asset, index: number): Graphic {
   return new Graphic({
@@ -34,6 +44,7 @@ export function createAssetLayer(assets: readonly Asset[]): FeatureLayer {
     title: 'Grid assets',
     source: assets.map(toGraphic),
     objectIdField: 'ObjectID',
+    outFields: ['assetId'],
     geometryType: 'point',
     spatialReference: { wkid: 4326 },
     fields: [
