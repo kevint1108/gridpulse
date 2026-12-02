@@ -82,7 +82,7 @@ export const MOCK_ALERTS: readonly Alert[] = [
         id: 'alt-5001',
         assetId: 'xfm-101',
         severity: 'CRITICAL',
-        message: 'Oil temperature112 C exceeds 105 C trip threshold',
+        message: 'Oil temperature 112 C exceeds 105 C trip threshold',
         raisedAt: '2026-11-30T08:58:12Z',
         acknowledged: false,
     },
