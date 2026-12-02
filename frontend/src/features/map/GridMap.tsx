@@ -6,11 +6,15 @@ import type FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
 import type FeatureLayerView from '@arcgis/core/views/layers/FeatureLayerView.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Asset } from '../../types/grid';
-import { createAssetLayer, objectIdOf  } from './assetLayer';
+import { createAssetLayer, objectIdOf } from './assetLayer';
 
 /** Redlands, California: center of the mock grid. [longitude, latitude] */
 const INITIAL_CENTER = [-117.19, 34.07];
 const INITIAL_ZOOM = 11;
+
+/** Street-level zoom used when focusing a selected asset. */
+const FOCUS_ZOOM = 13;
+const FOCUS_DURATION_MS = 800;
 
 interface GridMapProps {
   readonly assets: readonly Asset[];
@@ -58,13 +62,16 @@ export function GridMap({ assets, selectedAssetId, onSelectAsset }: GridMapProps
     };
   }, [mapElement, assets]);
 
-  // Effect 2: highlight the selected asset. Declared after Effect 1, so the layer exists.
+  // Effect 2: highlight the selected asset and bring it into view.
+  // Declared after Effect 1, so the layer exists. Works the same whether the
+  // selection came from a map click or from the alerts list.
   useEffect(() => {
     const layer = layerRef.current;
     if (!mapElement || !layer || !selectedAssetId) return;
 
+    const asset = assets.find((candidate) => candidate.id === selectedAssetId);
     const objectId = objectIdOf(assets, selectedAssetId);
-    if (objectId === undefined) return;
+    if (!asset || objectId === undefined) return;
 
     let cancelled = false;
     let highlight: { remove(): void } | undefined;
@@ -75,6 +82,17 @@ export function GridMap({ assets, selectedAssetId, onSelectAsset }: GridMapProps
         if (!cancelled) highlight = (layerView as FeatureLayerView).highlight(objectId);
       })
       .catch(logUnlessAborted('Failed to highlight asset'));
+
+    // Fly to the asset. Never zoom OUT: keep the user's zoom if they are closer already.
+    mapElement
+      .goTo(
+        {
+          target: [asset.location.longitude, asset.location.latitude],
+          zoom: Math.max(mapElement.zoom, FOCUS_ZOOM),
+        },
+        { duration: FOCUS_DURATION_MS },
+      )
+      .catch(logUnlessAborted('Failed to focus asset'));
 
     // Remove the old highlight before highlighting a new asset (or on deselect).
     return () => {

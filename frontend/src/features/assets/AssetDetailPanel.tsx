@@ -1,21 +1,12 @@
 import { useEffect } from 'react';
-import type { Asset, AssetStatus, AssetType } from '../../types/grid';
+import type { Asset, AssetType } from '../../types/grid';
+import { StatusSymbol } from '../map/StatusSymbol';
 import { STATUS_STYLE } from '../map/statusStyle';
 
 const ASSET_TYPE_LABEL: Record<AssetType, string> = {
   SUBSTATION: 'Substation',
   TRANSFORMER: 'Transformer',
   FEEDER: 'Feeder',
-};
-
-/** Derived from STATUS_STYLE, so the panel can never drift from the map symbols. */
-type MarkerShape = (typeof STATUS_STYLE)[AssetStatus]['shape'];
-
-const SHAPE_GLYPH: Record<MarkerShape, string> = {
-  circle: '●',
-  triangle: '▲',
-  diamond: '◆',
-  square: '■',
 };
 
 /** Formats in the user's own locale and time zone. */
@@ -39,7 +30,6 @@ export function AssetDetailPanel({ asset, onClose }: AssetDetailPanelProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const style = STATUS_STYLE[asset.status];
   const { telemetry } = asset;
 
   return (
@@ -57,11 +47,8 @@ export function AssetDetailPanel({ asset, onClose }: AssetDetailPanelProps) {
       </header>
 
       <p className="detail-panel__meta">
-        {ASSET_TYPE_LABEL[asset.type]} ·{' '}
-        <span aria-hidden="true" style={{ color: style.color }}>
-          {SHAPE_GLYPH[style.shape]}
-        </span>{' '}
-        {style.label}
+        {ASSET_TYPE_LABEL[asset.type]} · <StatusSymbol status={asset.status} />{' '}
+        {STATUS_STYLE[asset.status].label}
       </p>
 
       <dl className="detail-panel__readings">
