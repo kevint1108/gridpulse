@@ -8,6 +8,7 @@ import com.gridpulse.api.domain.AssetStatus;
 import com.gridpulse.api.domain.AssetType;
 import com.gridpulse.api.domain.GeoPoint;
 import com.gridpulse.api.domain.Telemetry;
+import com.gridpulse.api.simulation.StatusRules;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -79,5 +80,15 @@ class InMemoryAssetRepositoryTest {
         // ...and callers can't modify the store through it.
         assertThatThrownBy(() -> snapshot.add(asset("c", AssetStatus.NORMAL)))
                 .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void seedDataStatusesMatchTheThresholdRules() {
+        var repository = new InMemoryAssetRepository();
+
+        assertThat(repository.findAll())
+                .allSatisfy(asset -> assertThat(asset.status())
+                        .as("status of %s", asset.id())
+                        .isEqualTo(StatusRules.statusFor(asset.telemetry())));
     }
 }
