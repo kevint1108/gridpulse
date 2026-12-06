@@ -19,7 +19,7 @@ import org.springframework.web.context.WebApplicationContext;
  * Integration test: real Spring context (controller, repository, exception handler, JSON),
  * simulated HTTP requests. Verifies the API contract the frontend relies on.
  */
-@SpringBootTest
+@SpringBootTest (properties = "gridpulse.simulator.enabled=false") // disable the scheduled job for this test
 class AssetControllerTest {
 
     @Autowired
