@@ -2,6 +2,7 @@ package com.gridpulse.api.simulation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.gridpulse.api.alert.AlertEngine;
 import com.gridpulse.api.asset.AssetRepository;
 import com.gridpulse.api.domain.Asset;
 import com.gridpulse.api.domain.AssetStatus;
@@ -29,6 +30,7 @@ class TelemetrySimulatorTest {
     private static final GeoPoint REDLANDS_LOCATION = new GeoPoint(-117.1825, 34.0556);
 
     private final FakeAssetRepository repository = new FakeAssetRepository();
+    private final AlertEngine alerts = new AlertEngine(List.of(), SEEDED_AT);
 
     @BeforeEach
     void seedRepository() {
@@ -40,7 +42,7 @@ class TelemetrySimulatorTest {
 
     private TelemetrySimulator simulator(double faultProbability) {
         TelemetryModel model = new TelemetryModel(new SplittableRandom(42), faultProbability);
-        return new TelemetrySimulator(repository, model, FIXED_CLOCK);
+        return new TelemetrySimulator(repository, model, alerts, FIXED_CLOCK);
     }
 
     private Asset redlands() {
@@ -80,6 +82,21 @@ class TelemetrySimulatorTest {
 
         assertThat(redlands().telemetry().voltageKv()).isEqualTo(115.0); // not the 69 kV default for substations
         assertThat(redlands().status()).isEqualTo(AssetStatus.NORMAL);
+    }
+
+    @Test
+    void tickKeepsAlertsInSyncWithTheGrid() {
+        TelemetrySimulator simulator = simulator(0);
+
+        simulator.tick(); // Loma Linda is still overloaded and overheated
+        assertThat(alerts.activeAlerts())
+                .isNotEmpty()
+                .allSatisfy(alert -> assertThat(alert.assetId()).isEqualTo("xfm-101"));
+
+        for (int tick = 0; tick < 30; tick++) {
+            simulator.tick(); // without faults, everything drifts back to normal
+        }
+        assertThat(alerts.activeAlerts()).isEmpty();
     }
 
     /** Minimal in-memory repository so the test controls exactly which assets exist. */
