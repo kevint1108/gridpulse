@@ -1,5 +1,6 @@
 package com.gridpulse.api.simulation;
 
+import com.gridpulse.api.alert.AlertEngine;
 import com.gridpulse.api.asset.AssetRepository;
 import com.gridpulse.api.domain.Asset;
 import com.gridpulse.api.domain.AssetStatus;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Scheduled job that moves every asset one step forward in time.
- * Thin "imperative shell": all the real logic lives in TelemetryModel and StatusRules.
+ * Thin "imperative shell": all the real logic lives in TelemetryModel, StatusRules and AlertEngine.
  */
 @Component
 @ConditionalOnProperty(prefix = "gridpulse.simulator", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -27,13 +28,15 @@ public class TelemetrySimulator {
 
     private final AssetRepository repository;
     private final TelemetryModel model;
+    private final AlertEngine alerts;
     private final Clock clock;
     /** Each asset's normal operating point, captured once from the seed data at startup. */
     private final Map<String, AssetProfile> profiles;
 
-    public TelemetrySimulator(AssetRepository repository, TelemetryModel model, Clock clock) {
+    public TelemetrySimulator(AssetRepository repository, TelemetryModel model, AlertEngine alerts, Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.model = Objects.requireNonNull(model, "model");
+        this.alerts = Objects.requireNonNull(alerts, "alerts");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.profiles = repository.findAll().stream()
                 .collect(Collectors.toUnmodifiableMap(Asset::id, AssetProfile::of));
@@ -52,7 +55,9 @@ public class TelemetrySimulator {
             if (status != asset.status()) {
                 log.info("{} ({}) changed {} -> {}", asset.name(), asset.id(), asset.status(), status);
             }
-            repository.save(asset.withTelemetry(next, status));
+            Asset updated = asset.withTelemetry(next, status);
+            repository.save(updated);
+            alerts.evaluate(updated, now);
         }
     }
 }
