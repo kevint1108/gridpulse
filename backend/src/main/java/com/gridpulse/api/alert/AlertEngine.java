@@ -11,6 +11,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -81,6 +82,25 @@ public class AlertEngine {
             }
             // else: same condition, same severity -> keep the existing alert (no duplicates).
         }
+    }
+
+    /**
+     * Marks an active alert as acknowledged, so it leaves the active list (US-8).
+     * Idempotent: acknowledging twice returns the same acknowledged alert.
+     * The alert stays tracked, so the same condition does not raise it again; a new severity raises a new alert.
+     *
+     * @return the acknowledged alert, or empty if no active alert has this id
+     */
+    public synchronized Optional<Alert> acknowledge(String alertId) {
+        for (Map.Entry<Key, Alert> entry : active.entrySet()) {
+            if (entry.getValue().id().equals(alertId)) {
+                Alert acknowledged = entry.getValue().acknowledge();
+                active.put(entry.getKey(), acknowledged);
+                log.info("Acknowledged {} on {}", alertId, acknowledged.assetId());
+                return Optional.of(acknowledged);
+            }
+        }
+        return Optional.empty();
     }
 
     /** Active, unacknowledged alerts, most urgent first. An immutable snapshot. */

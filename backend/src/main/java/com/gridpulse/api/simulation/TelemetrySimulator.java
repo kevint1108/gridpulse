@@ -7,9 +7,7 @@ import com.gridpulse.api.domain.AssetStatus;
 import com.gridpulse.api.domain.Telemetry;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -28,18 +26,19 @@ public class TelemetrySimulator {
 
     private final AssetRepository repository;
     private final TelemetryModel model;
+    private final AssetProfiles profiles;
+    private final BreakerRegistry breakers;
     private final AlertEngine alerts;
     private final Clock clock;
-    /** Each asset's normal operating point, captured once from the seed data at startup. */
-    private final Map<String, AssetProfile> profiles;
 
-    public TelemetrySimulator(AssetRepository repository, TelemetryModel model, AlertEngine alerts, Clock clock) {
+    public TelemetrySimulator(AssetRepository repository, TelemetryModel model, AssetProfiles profiles,
+            BreakerRegistry breakers, AlertEngine alerts, Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.model = Objects.requireNonNull(model, "model");
+        this.profiles = Objects.requireNonNull(profiles, "profiles");
+        this.breakers = Objects.requireNonNull(breakers, "breakers");
         this.alerts = Objects.requireNonNull(alerts, "alerts");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.profiles = repository.findAll().stream()
-                .collect(Collectors.toUnmodifiableMap(Asset::id, AssetProfile::of));
     }
 
     @Scheduled(
@@ -47,17 +46,21 @@ public class TelemetrySimulator {
             initialDelayString = "${gridpulse.simulator.interval-ms:3000}")
     public void tick() {
         Instant now = clock.instant();
-        for (Asset asset : repository.findAll()) {
-            AssetProfile profile = profiles.getOrDefault(asset.id(), AssetProfile.of(asset));
-            Telemetry next = model.next(asset.telemetry(), profile, now);
-            AssetStatus status = StatusRules.statusFor(next);
+        // Same lock as GridCommandService: a tick never overwrites an operator command half-way through.
+        synchronized (repository) {
+            for (Asset asset : repository.findAll()) {
+                Telemetry next = breakers.isOpen(asset.id())
+                        ? model.deEnergized(asset.telemetry(), now) // operator opened the breaker: stay off
+                        : model.next(asset.telemetry(), profiles.profileFor(asset), now);
+                AssetStatus status = StatusRules.statusFor(next);
 
-            if (status != asset.status()) {
-                log.info("{} ({}) changed {} -> {}", asset.name(), asset.id(), asset.status(), status);
+                if (status != asset.status()) {
+                    log.info("{} ({}) changed {} -> {}", asset.name(), asset.id(), asset.status(), status);
+                }
+                Asset updated = asset.withTelemetry(next, status);
+                repository.save(updated);
+                alerts.evaluate(updated, now);
             }
-            Asset updated = asset.withTelemetry(next, status);
-            repository.save(updated);
-            alerts.evaluate(updated, now);
         }
     }
 }
