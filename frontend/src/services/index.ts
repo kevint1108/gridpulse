@@ -1,8 +1,8 @@
-import { createMockTelemetryService } from './mock/mockTelemetry';
+import { createHttpTelemetryService } from './http/httpTelemetryService';
 import type { TelemetryService } from './telemetryService';
 
 /**
- * Composition root for data access.
- * This is the only line that changes in Sprint 2 (mock -> HTTP client)
+ * Composition root for data access: the only line that changes to switch data sources.
+ * Live Spring Boot API (US-9). For offline demos, use createMockTelemetryService() from './mock/mockTelemetry'.
  */
-export const telemetryService: TelemetryService = createMockTelemetryService();
+export const telemetryService: TelemetryService = createHttpTelemetryService();

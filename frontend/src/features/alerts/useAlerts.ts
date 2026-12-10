@@ -1,38 +1,13 @@
-import { useEffect, useState } from 'react';
 import { telemetryService } from '../../services';
 import type { Alert } from '../../types/grid';
+import { usePolling, type Polling, type PollingState } from '../shared/usePolling';
 
-/** Same discriminated-union pattern as AssetState: one status at a time. */
-export type AlertsState =
-    | { readonly status: 'loading' }
-    | { readonly status: 'error'; readonly error: Error }
-    | { readonly status: 'success'; readonly alerts: readonly Alert[] };
+export type AlertsState = PollingState<readonly Alert[]>;
 
-export function useAlerts(): AlertsState {
-  const [state, setState] = useState<AlertsState>({ status: 'loading' });
+/** Defined once, outside the component: a stable function, so polling doesn't restart on every render. */
+const loadAlerts = (signal: AbortSignal) => telemetryService.getActiveAlerts(signal);
 
-  useEffect(() => {
-    // Ignore results that arrive after unmount (also covers StrictMode's double-run in dev).
-    let cancelled = false;
-
-    telemetryService
-      .getActiveAlerts()
-      .then((alerts) => {
-        if (!cancelled) setState({ status: 'success', alerts });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({
-            status: 'error',
-            error: error instanceof Error ? error : new Error(String(error)),
-          });
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return state;
+/** Live list of active (unacknowledged) alerts, refreshed every few seconds. */
+export function useAlerts(): Polling<readonly Alert[]> {
+  return usePolling(loadAlerts);
 }

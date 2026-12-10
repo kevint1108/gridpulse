@@ -6,9 +6,9 @@ import type FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
 import type FeatureLayerView from '@arcgis/core/views/layers/FeatureLayerView.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Asset } from '../../types/grid';
-import { createAssetLayer, objectIdOf } from './assetLayer';
+import { createAssetLayer, objectIdOf, syncAssetLayer } from './assetLayer';
 
-/** Redlands, California: center of the mock grid. [longitude, latitude] */
+/** Redlands, California: center of the grid. [longitude, latitude] */
 const INITIAL_CENTER = [-117.19, 34.07];
 const INITIAL_ZOOM = 11;
 
@@ -34,72 +34,88 @@ export function GridMap({ assets, selectedAssetId, onSelectAsset }: GridMapProps
   // Set once the map's view is ready; drives the effects below.
   const [mapElement, setMapElement] = useState<HTMLArcgisMapElement | null>(null);
 
-  // The current layer. A ref, not state: it is never rendered, so changing it
+  // The asset layer. A ref, not state: it is never rendered, so changing it
   // should not trigger a re-render.
   const layerRef = useRef<FeatureLayer | null>(null);
+  // Zoom to fit only after the first data arrives, never on later refreshes.
+  const hasZoomedToFitRef = useRef(false);
 
-  // Effect 1: create the asset layer and zoom to fit.
+  // Location of the selected asset. Primitives, so polling (new objects, same values) does not re-run the fly-to.
+  const selectedAsset = assets.find((asset) => asset.id === selectedAssetId);
+  const selectedLongitude = selectedAsset?.location.longitude;
+  const selectedLatitude = selectedAsset?.location.latitude;
+
+  // Effect 1: create the asset layer once, when the map is ready.
   useEffect(() => {
-    if (!mapElement || assets.length === 0) return;
+    if (!mapElement) return;
 
-    let cancelled = false;
-    const layer = createAssetLayer(assets);
+    const layer = createAssetLayer();
     layerRef.current = layer;
     mapElement.map?.add(layer);
 
-    layer
-      .queryExtent()
-      .then(({ extent }) => {
-        if (!cancelled && extent) return mapElement.goTo(extent.expand(1.4));
-      })
-      .catch(logUnlessAborted('Failed to zoom to grid assets'));
-
     return () => {
-      cancelled = true;
       layerRef.current = null;
+      hasZoomedToFitRef.current = false;
       mapElement.map?.remove(layer);
       layer.destroy();
     };
+  }, [mapElement]);
+
+  // Effect 2: on every refresh, update the features in place (no flicker, highlight kept).
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (!mapElement || !layer || assets.length === 0) return;
+
+    let cancelled = false;
+    syncAssetLayer(layer, assets)
+      .then(async () => {
+        if (cancelled || hasZoomedToFitRef.current) return;
+        hasZoomedToFitRef.current = true;
+        const { extent } = await layer.queryExtent();
+        if (!cancelled && extent) await mapElement.goTo(extent.expand(1.4));
+      })
+      .catch(logUnlessAborted('Failed to update grid assets'));
+
+    return () => {
+      cancelled = true;
+    };
   }, [mapElement, assets]);
 
-  // Effect 2: highlight the selected asset and bring it into view.
-  // Declared after Effect 1, so the layer exists. Works the same whether the
-  // selection came from a map click or from the alerts list.
+  // Effect 3: highlight the selected asset. Works the same whether the selection
+  // came from a map click or from the alerts list.
   useEffect(() => {
     const layer = layerRef.current;
     if (!mapElement || !layer || !selectedAssetId) return;
 
-    const asset = assets.find((candidate) => candidate.id === selectedAssetId);
-    const objectId = objectIdOf(assets, selectedAssetId);
-    if (!asset || objectId === undefined) return;
-
     let cancelled = false;
     let highlight: { remove(): void } | undefined;
 
-    mapElement
-      .whenLayerView(layer)
-      .then((layerView) => {
-        if (!cancelled) highlight = (layerView as FeatureLayerView).highlight(objectId);
+    Promise.all([mapElement.whenLayerView(layer), objectIdOf(layer, selectedAssetId)])
+      .then(([layerView, objectId]) => {
+        if (!cancelled && objectId !== undefined) {
+          highlight = (layerView as FeatureLayerView).highlight(objectId);
+        }
       })
       .catch(logUnlessAborted('Failed to highlight asset'));
-
-    // Fly to the asset. Never zoom OUT: keep the user's zoom if they are closer already.
-    mapElement
-      .goTo(
-        {
-          target: [asset.location.longitude, asset.location.latitude],
-          zoom: Math.max(mapElement.zoom, FOCUS_ZOOM),
-        },
-        { duration: FOCUS_DURATION_MS },
-      )
-      .catch(logUnlessAborted('Failed to focus asset'));
 
     // Remove the old highlight before highlighting a new asset (or on deselect).
     return () => {
       cancelled = true;
       highlight?.remove();
     };
-  }, [mapElement, assets, selectedAssetId]);
+  }, [mapElement, selectedAssetId]);
+
+  // Effect 4: bring the selected asset into view. Never zoom OUT: keep the user's zoom if they are closer already.
+  useEffect(() => {
+    if (!mapElement || selectedLongitude === undefined || selectedLatitude === undefined) return;
+
+    mapElement
+      .goTo(
+        { target: [selectedLongitude, selectedLatitude], zoom: Math.max(mapElement.zoom, FOCUS_ZOOM) },
+        { duration: FOCUS_DURATION_MS },
+      )
+      .catch(logUnlessAborted('Failed to focus asset'));
+  }, [mapElement, selectedAssetId, selectedLongitude, selectedLatitude]);
 
   return (
     <arcgis-map

@@ -21,6 +21,10 @@ export type AssetType = (typeof ASSET_TYPES)[number];
 export const ALERT_SEVERITIES = ['WARNING', 'CRITICAL'] as const;
 export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
 
+/** Operator commands accepted by POST /api/v1/assets/{id}/commands (US-8). */
+export const COMMAND_TYPES = ['OPEN_BREAKER', 'CLOSE_BREAKER', 'RESET'] as const;
+export type CommandType = (typeof COMMAND_TYPES)[number];
+
 //------------------------------------------------------------------------------
 //Value types
 //------------------------------------------------------------------------------
