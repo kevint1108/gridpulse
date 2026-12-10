@@ -1,38 +1,13 @@
-import { useEffect, useState } from 'react';
 import { telemetryService } from '../../services';
 import type { Asset } from '../../types/grid';
+import { usePolling, type Polling, type PollingState } from '../shared/usePolling';
 
-/** Discriminated union: each status carries exactly the data that makes sense for it. */
-export type AssetsState =
-  | { readonly status: 'loading' }
-  | { readonly status: 'error'; readonly error: Error }
-  | { readonly status: 'success'; readonly assets: readonly Asset[] };
+export type AssetsState = PollingState<readonly Asset[]>;
 
-export function useAssets(): AssetsState {
-  const [state, setState] = useState<AssetsState>({ status: 'loading' });
+/** Defined once, outside the component: a stable function, so polling doesn't restart on every render. */
+const loadAssets = (signal: AbortSignal) => telemetryService.getAssets(signal);
 
-  useEffect(() => {
-    // Ignore results that arrive after unmount (also covers StrictMode's double-run in dev).
-    let cancelled = false;
-
-    telemetryService
-      .getAssets()
-      .then((assets) => {
-        if (!cancelled) setState({ status: 'success', assets });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({
-            status: 'error',
-            error: error instanceof Error ? error : new Error(String(error)),
-          });
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return state;
+/** Live list of grid assets, refreshed every few seconds. */
+export function useAssets(): Polling<readonly Asset[]> {
+  return usePolling(loadAssets);
 }

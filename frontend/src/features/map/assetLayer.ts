@@ -4,25 +4,18 @@ import FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
 import type { Asset } from '../../types/grid';
 import { createStatusRenderer } from './statusStyle';
 
-
-/** OnjectIDs are 1-based position in the assets array. One rule, used everywhere */
-const toObjectId = (index: number): number => index + 1;
-
-/** Finds the layer onjectId for a domain asset id (needed to highlight it). */
-export function objectIdOf(assets: readonly Asset[], assetId: string): number | undefined {
-    const index = assets.findIndex((asset) => asset.id === assetId);
-    return index === -1 ? undefined : toObjectId(index);
-}
+const OBJECT_ID_FIELD = 'ObjectID';
 
 /** Flattens one domain Asset into an ArcGIS Graphic (geometry + attribute table row). */
-function toGraphic(asset: Asset, index: number): Graphic {
+function toGraphic(asset: Asset, objectId?: number): Graphic {
   return new Graphic({
     geometry: new Point({
       longitude: asset.location.longitude,
       latitude: asset.location.latitude,
     }),
     attributes: {
-      ObjectID: index + 1,
+      // Only set when updating an existing feature; new features get an id from the layer.
+      ...(objectId === undefined ? {} : { [OBJECT_ID_FIELD]: objectId }),
       assetId: asset.id,
       name: asset.name,
       assetType: asset.type,
@@ -36,19 +29,19 @@ function toGraphic(asset: Asset, index: number): Graphic {
 }
 
 /**
- * Client-side FeatureLayer built from in-memory assets.
- * Styled by status (color + shape + size) via a UniqueValueRenderer.
+ * Empty client-side FeatureLayer for grid assets, styled by status (color + shape + size).
+ * Created once; syncAssetLayer() keeps its features up to date.
  */
-export function createAssetLayer(assets: readonly Asset[]): FeatureLayer {
+export function createAssetLayer(): FeatureLayer {
   return new FeatureLayer({
     title: 'Grid assets',
-    source: assets.map(toGraphic),
-    objectIdField: 'ObjectID',
+    source: [],
+    objectIdField: OBJECT_ID_FIELD,
     outFields: ['assetId'],
     geometryType: 'point',
     spatialReference: { wkid: 4326 },
     fields: [
-      { name: 'ObjectID', type: 'oid' },
+      { name: OBJECT_ID_FIELD, type: 'oid' },
       { name: 'assetId', type: 'string' },
       { name: 'name', type: 'string' },
       { name: 'assetType', type: 'string' },
@@ -60,4 +53,52 @@ export function createAssetLayer(assets: readonly Asset[]): FeatureLayer {
     ],
     renderer: createStatusRenderer(),
   });
+}
+
+/** Map of assetId -> ObjectID for every feature currently in the layer. */
+async function objectIdsByAssetId(layer: FeatureLayer): Promise<Map<string, number>> {
+  const { features } = await layer.queryFeatures({
+    where: '1=1',
+    outFields: [OBJECT_ID_FIELD, 'assetId'],
+    returnGeometry: false,
+  });
+  const ids = new Map<string, number>();
+  for (const feature of features) {
+    const assetId: unknown = feature.attributes?.assetId;
+    const objectId: unknown = feature.attributes?.[OBJECT_ID_FIELD];
+    if (typeof assetId === 'string' && typeof objectId === 'number') ids.set(assetId, objectId);
+  }
+  return ids;
+}
+
+/**
+ * Brings the layer in line with the latest assets: update existing features in place,
+ * add new ones, delete removed ones. Updating in place (same ObjectIDs) keeps the
+ * highlight and avoids flicker, unlike rebuilding the layer on every poll.
+ */
+export async function syncAssetLayer(layer: FeatureLayer, assets: readonly Asset[]): Promise<void> {
+  const existing = await objectIdsByAssetId(layer);
+  const addFeatures: Graphic[] = [];
+  const updateFeatures: Graphic[] = [];
+
+  for (const asset of assets) {
+    const objectId = existing.get(asset.id);
+    if (objectId === undefined) {
+      addFeatures.push(toGraphic(asset));
+    } else {
+      updateFeatures.push(toGraphic(asset, objectId));
+      existing.delete(asset.id);
+    }
+  }
+  // Whatever is left in `existing` is no longer in the API response.
+  const deleteFeatures = [...existing.values()].map((objectId) => ({ objectId }));
+
+  if (addFeatures.length + updateFeatures.length + deleteFeatures.length > 0) {
+    await layer.applyEdits({ addFeatures, updateFeatures, deleteFeatures });
+  }
+}
+
+/** The layer's ObjectID for a domain asset id (needed to highlight it), if the asset is on the map. */
+export async function objectIdOf(layer: FeatureLayer, assetId: string): Promise<number | undefined> {
+  return (await objectIdsByAssetId(layer)).get(assetId);
 }
