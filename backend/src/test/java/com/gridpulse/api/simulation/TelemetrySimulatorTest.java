@@ -1,6 +1,7 @@
 package com.gridpulse.api.simulation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import com.gridpulse.api.alert.AlertEngine;
 import com.gridpulse.api.asset.AssetRepository;
@@ -31,6 +32,7 @@ class TelemetrySimulatorTest {
 
     private final FakeAssetRepository repository = new FakeAssetRepository();
     private final AlertEngine alerts = new AlertEngine(List.of(), SEEDED_AT);
+    private final BreakerRegistry breakers = new BreakerRegistry();
 
     @BeforeEach
     void seedRepository() {
@@ -42,7 +44,8 @@ class TelemetrySimulatorTest {
 
     private TelemetrySimulator simulator(double faultProbability) {
         TelemetryModel model = new TelemetryModel(new SplittableRandom(42), faultProbability);
-        return new TelemetrySimulator(repository, model, alerts, FIXED_CLOCK);
+        AssetProfiles profiles = new AssetProfiles(repository.findAll()); // captured now, like at startup
+        return new TelemetrySimulator(repository, model, profiles, breakers, alerts, FIXED_CLOCK);
     }
 
     private Asset redlands() {
@@ -97,6 +100,19 @@ class TelemetrySimulatorTest {
             simulator.tick(); // without faults, everything drifts back to normal
         }
         assertThat(alerts.activeAlerts()).isEmpty();
+    }
+
+    @Test
+    void openBreakerKeepsTheAssetDeEnergizedUntilAnOperatorClosesIt() {
+        TelemetrySimulator simulator = simulator(0);
+        breakers.open("sub-001");
+
+        for (int tick = 0; tick < 100; tick++) { // no "crew" restores it, unlike a random outage
+            simulator.tick();
+            assertThat(redlands().telemetry().voltageKv()).isZero();
+            assertThat(redlands().status()).isEqualTo(AssetStatus.OFFLINE);
+        }
+        assertThat(redlands().telemetry().temperatureC()).isCloseTo(30.0, within(0.5));
     }
 
     /** Minimal in-memory repository so the test controls exactly which assets exist. */

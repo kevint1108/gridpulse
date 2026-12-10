@@ -115,4 +115,45 @@ class AlertEngineTest {
                 "xfm-101", "xfm-101", "xfm-103", "sub-002");
         assertThat(alerts).extracting(Alert::id).doesNotHaveDuplicates();
     }
+
+    @Test
+    void acknowledgedAlertLeavesTheActiveListAndIsNotRaisedAgain() {
+        AlertEngine engine = emptyEngine();
+        engine.evaluate(colton(88, 47), T1);
+        String id = engine.activeAlerts().getFirst().id();
+
+        assertThat(engine.acknowledge(id)).hasValueSatisfying(alert -> assertThat(alert.acknowledged()).isTrue());
+        engine.evaluate(colton(90, 48), T2); // same condition, same severity
+
+        assertThat(engine.activeAlerts()).isEmpty();
+    }
+
+    @Test
+    void acknowledgingIsIdempotent() {
+        AlertEngine engine = emptyEngine();
+        engine.evaluate(colton(88, 47), T1);
+        String id = engine.activeAlerts().getFirst().id();
+
+        Alert first = engine.acknowledge(id).orElseThrow();
+        Alert second = engine.acknowledge(id).orElseThrow();
+
+        assertThat(second).isEqualTo(first);
+    }
+
+    @Test
+    void escalationAfterAcknowledgeRaisesANewActiveAlert() {
+        AlertEngine engine = emptyEngine();
+        engine.evaluate(colton(88, 47), T1);
+        engine.acknowledge(engine.activeAlerts().getFirst().id());
+
+        engine.evaluate(colton(104, 50), T2); // WARNING -> CRITICAL: the operator must see this
+
+        assertThat(engine.activeAlerts()).singleElement()
+                .extracting(Alert::severity).isEqualTo(AlertSeverity.CRITICAL);
+    }
+
+    @Test
+    void acknowledgingAnUnknownAlertReturnsEmpty() {
+        assertThat(emptyEngine().acknowledge("alt-999")).isEmpty();
+    }
 }

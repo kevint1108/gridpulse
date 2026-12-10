@@ -112,8 +112,18 @@ public final class TelemetryModel {
         return Math.max(next, AMBIENT_TEMPERATURE_C);
     }
 
-    /** No power: no voltage, no load, and the equipment cools toward ambient. */
-    private Telemetry deEnergized(Telemetry current, Instant now) {
+    /**
+     * The asset's normal operating point: nominal voltage, baseline load and the matching steady temperature.
+     * Used when an operator closes a breaker or resets an asset (US-8).
+     */
+    public static Telemetry nominal(AssetProfile profile, Instant now) {
+        double load = profile.baselineLoadPercent();
+        double temperature = AMBIENT_TEMPERATURE_C + HEAT_PER_LOAD_PERCENT * load;
+        return new Telemetry(profile.nominalVoltageKv(), load, round(temperature, 1), now);
+    }
+
+    /** No power: no voltage, no load, and the equipment cools toward ambient. Also used while a breaker is open. */
+    Telemetry deEnergized(Telemetry current, Instant now) {
         double temperature = current.temperatureC()
                 + TEMPERATURE_LAG * (AMBIENT_TEMPERATURE_C - current.temperatureC());
         return new Telemetry(0, 0, round(temperature, 1), now);
