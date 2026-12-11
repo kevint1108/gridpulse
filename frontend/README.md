@@ -1,75 +1,30 @@
-# React + TypeScript + Vite
+# GridPulse frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite app that shows the grid on an ArcGIS map and talks to the Spring Boot API.
+See the [main README](../README.md) for the full picture.
 
-Currently, two official plugins are available:
+## Scripts
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server on http://localhost:5173, proxies `/api` to the backend on port 8081 |
+| `npm test` | Vitest unit tests (alert sorting, response validation, HTTP client) |
+| `npm run lint` | ESLint |
+| `npm run build` | Type-check (`tsc -b`) and production build into `dist/` |
 
-## React Compiler
+## Configuration
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Copy `.env.example` to `.env.local` and set `VITE_ARCGIS_API_KEY` (Basemap styles privilege only, referrer-restricted).
+`.env.local` is git-ignored. `VITE_*` values end up in the public bundle, so they are configuration, not secrets.
 
-## Expanding the ESLint configuration
+## Where things live
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+| Folder | Contents |
+|---|---|
+| `src/types/` | Domain model shared by every layer |
+| `src/services/` | `TelemetryService` interface; `http/` client + runtime validation; `mock/` offline data |
+| `src/features/map/` | ArcGIS map, asset layer sync, status styles |
+| `src/features/assets/` | Asset polling hook and detail panel with commands |
+| `src/features/alerts/` | Alert polling hook, sorting and alerts panel |
+| `src/features/shared/` | `usePolling` |
+| `src/config/` | Typed, validated environment variables and ArcGIS setup |

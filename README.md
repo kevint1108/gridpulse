@@ -1,65 +1,167 @@
-# GridPulse — Architecture & Sprint Roadmap
+# GridPulse
 
-## Overview
-GridPulse is a geospatial control-room dashboard: a React + TypeScript SPA renders grid assets (substations, transformers, feeders) on an ArcGIS map, color-coded by live health. A Spring Boot "control system" API simulates telemetry (voltage, load %, temperature) on a schedule, evaluates thresholds to raise alerts, and accepts state-control commands (open/close breaker, acknowledge alert). Both run on AWS: the SPA from S3 behind CloudFront, the API as a Docker container on one free-plan EC2 instance, with CloudFront routing `/api/*` to it so everything is served over HTTPS from one domain.
+Geospatial smart-grid monitoring and control dashboard. Operators see every substation, transformer and feeder on an interactive map, colored by **live** health, get alerts the moment a threshold is crossed, and can open or close breakers from the browser.
 
-## Stack (versions as of Dec 2026)
-- Frontend: Vite 8 + React 19 + TypeScript (strict), `@arcgis/map-components` + `@arcgis/core` 5.2.x, ESLint, Vitest 5.1, Node 26 LTS
-- Backend: Java 21 LTS (Temurin), Spring Boot 4.2.0 (webmvc, validation, actuator), Maven Wrapper, port 8081 (Apache holds 8080 locally), in-memory store (no DB), `@Scheduled` simulator
-- Cloud: S3 + CloudFront, EC2 (t3/t4g micro) + Docker, GitHub Actions (OIDC to AWS)
-- Workflow: GitHub Flow (main + feature branches, PRs, squash merge), GitHub Issues/Projects for stories
+![GridPulse live dashboard: active alerts, map and asset commands](docs/screenshots/sprint-2-live-dashboard.png)
 
-## Progress log
-- Repo: https://github.com/kevint1108/gridpulse (local: C:\Users\terik\Documents\GitHub\gridpulse, Windows + PowerShell + VS Code)
-- SPRINT 1 COMPLETE (Dec 1, 2026).
-  - US-1 (#5, #6, #7): domain types, mock TelemetryService, typed env config (fail fast), `<arcgis-map>` centered on Redlands CA, 8 assets in client-side FeatureLayer, zoom to fit.
-  - US-2 (#8): `statusStyle.ts` (`Record<AssetStatus, StatusStyle>`), UniqueValueRenderer color + shape + size, `<arcgis-legend>`.
-  - US-3 (#9): hitTest click → `onSelectAsset`, `outFields: ['assetId']` (gotcha), FeatureLayerView highlight, accessible `AssetDetailPanel`, selection state lifted to App (stores id).
-  - US-4 (#10): `useAlerts`, pure `sortAlerts`, `AlertsPanel` (loading/error/empty/list, aria-current), shared `StatusSymbol`, GridMap flies to selection, 2-column responsive dashboard.
-  - README (#11).
-- SPRINT 2 COMPLETE (Dec 10, 2026; milestone was due Dec 9; 11/11 issues closed). 74 backend tests + 18 Vitest tests, all green. Full stack verified live in the browser.
-  - US-5 (#17, issue #12): records `GeoPoint`/`Telemetry`/`Asset`/`Alert` + enums, `AssetRepository` interface, `InMemoryAssetRepository` (ConcurrentSkipListMap, `List.copyOf` snapshots, SeedData = same 8 Redlands assets as the frontend mock), `AssetController` (`/api/v1/assets`, `/{id}`), `ApiExceptionHandler` → RFC 9457 ProblemDetail 404.
-  - US-6 (#18 + #19, issue #13): package `simulation`.
-    - `StatusRules`: OFFLINE if 0 kV; CRITICAL load ≥100 or temp ≥105; WARNING load ≥85 or temp ≥90; else NORMAL.
-    - `AssetProfile`: nominal voltage snapped to 115/69/12.47 kV (type default when offline), baseline load by type (60/55/50).
-    - `TelemetryModel` (pure; injected `RandomGenerator` + `Instant`): load mean reversion 0.1 + Gaussian noise 2; temp target 30 + 0.45·load, lag 0.3; voltage ±0.5%; faults OVERLOAD +45 / OVERHEAT +40 / OUTAGE; offline cools, 10%/tick crew restore to nominal.
-    - `SimulatorProperties` (`@ConfigurationProperties("gridpulse.simulator")`, validated: enabled, interval-ms 3000, fault-probability 0.02, seed), `SimulationConfig` (`@EnableScheduling`, beans `TelemetryModel`, `Clock`), `TelemetrySimulator` (`@Scheduled`, `@ConditionalOnProperty`, logs only status changes).
-  - US-7 (#20, issue #14): package `alert`. `AlertRules` (pure, reuses StatusRules thresholds, messages formatted with Locale.ROOT), `AlertCondition` OVERLOAD/OVERHEAT/OUTAGE, `AlertEngine` (`synchronized evaluate`, ConcurrentHashMap keyed by (assetId, condition): raise / keep (no duplicates) / replace on severity change / clear; evaluates seed data at startup → 5 alerts; ids "alt-N"), `GET /api/v1/alerts` (unacknowledged, CRITICAL first, newest first). Simulator calls `alerts.evaluate(updated, now)`.
-  - US-8 (squash 58ed821, issue #15): package `control` (`CommandType` OPEN_BREAKER/CLOSE_BREAKER/RESET, `CommandRequest` @NotNull, idempotent `GridCommandService`, `CommandController` POST `/api/v1/assets/{id}/commands` → updated asset). `BreakerRegistry` (simulator keeps an open-breaker asset at 0 kV via `TelemetryModel.deEnergized`, no crew restore), `AssetProfiles` bean shared by simulator + commands, `TelemetryModel.nominal(profile, now)`. Simulator tick and commands both `synchronized (repository)` (no lost updates). `AlertEngine.acknowledge` + POST `/api/v1/alerts/{id}/ack`; acknowledged alerts stay tracked (no re-raise), escalation raises a new one. `ApiExceptionHandler extends ResponseEntityExceptionHandler` → 400 problem+json for bad JSON / unknown enum / @Valid; 404 for unknown asset/alert. Mutating controller tests use `@DirtiesContext(AFTER_EACH_TEST_METHOD)`.
-  - US-9 (#22, issue #16): frontend live. `services/http/httpTelemetryService.ts` (relative `/api/v1`, injectable `fetchFn`, `ApiError` from problem detail), `services/http/parse.ts` (hand-written runtime validation, `InvalidResponseError` with exact path), `TelemetryService` gained `sendCommand` + `acknowledgeAlert` + optional AbortSignal (mock implements them too). `features/shared/usePolling.ts` (3 s chained setTimeout, AbortController, keeps last data + `refreshError`, `refresh()`); `useAssets`/`useAlerts` return `{ state, refresh }`. GridMap rewritten: empty layer created once, `syncAssetLayer` uses `applyEdits` (update in place by ObjectID looked up via assetId), zoom-to-fit once, highlight via `objectIdOf(layer, id)`, fly-to depends on lon/lat primitives. Detail panel: Open/Close breaker + Reset; AlertsPanel: Acknowledge (sibling button). Vite proxy `/api` → localhost:8081; `npm test` runs Vitest (node env, `src/**/*.test.ts`).
-- Backlog: expose breaker state in the API (Close breaker is a no-op on fault-offline assets; Reset is the right action there); `@NullMarked` packages; alert id tie-break is lexicographic (alt-10 < alt-2); Prettier, eslint-plugin-jsx-a11y.
-- Next: close milestones Sprint 1 + 2 on GitHub; Sprint 3 (AWS + CI/CD + README). Ask before any paid AWS service; set a $1 budget alert first.
-- Teaching mode: Sprint 1 → US-6 the user typed code step by step ("A"). From US-7 on the user chose "B": Claude writes files into the project via the device bridge; the user runs tests, commits, opens PRs and merges. The user plans to study everything afterwards from a study-notes doc Claude writes at the end (architecture, per-story design, interview Q&A in English, debugging stories). Claude pre-checks pure Java with javac + stubs, and the frontend fully (npm ci, tsc, eslint, vitest, vite build) in the sandbox; Spring/MockMvc only runs on the user's machine.
-- Lessons:
-  - After a squash merge always `git switch main && git pull --ff-only` and branch fresh; if a feature branch still carries a squashed commit, `git rebase origin/main` (Git skips the already-applied patch) then `git push --force-with-lease`. Creating the next branch before pulling bases it on old main (happened with US-8; fixed by deleting and recreating the branch).
-  - Run `git status` before rebase/commit; something in VS Code (Copilot/extension) has twice silently changed Java 21 → 25 (pom.xml, README). Discard with `git restore`.
-  - New files: check `src/main` vs `src/test` (AssetProfile was created in test/, then lost while moving; untracked files can't be recovered by Git).
-  - Draft PR only for unfinished stories; `Closes #N` only in the PR that finishes the story (PR #18 closed #13 early and it had to be reopened).
-  - Leave Projects empty on PRs, but keep issues on the board (issue #14 was accidentally removed once).
-  - Only one process per port (second `spring-boot:run` exits with code 1). PowerShell `Invoke-RestMethod` throws on 4xx; read the body with `$_.ErrorDetails.Message`.
-  - VS Code "Null type safety" warnings on method refs come from JDT null analysis triggered by Spring 7 JSpecify annotations; Maven ignores them.
-- Mock interview pending (Q2–Q8: as const vs enum, readonly + React, ISO string vs Date, id-based selection, API key protection, debugging story, accessibility).
+> **Status:** Sprint 2 of 3 complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 adds CI/CD and deploys to AWS.
 
-## Sprint 1 — Map UI ✅
-- US-1 Operator sees all grid assets on a basemap ✅
-- US-2 Assets are color-coded by status ✅
-- US-3 Clicking an asset shows a detail panel with telemetry ✅
-- US-4 Side panel lists active alerts; clicking one zooms to the asset ✅
+## Features
 
-## Sprint 2 — Control System API ✅
-- US-5 `GET /api/v1/assets`, `GET /api/v1/assets/{id}` ✅
-- US-6 Simulator updates telemetry every N seconds with occasional faults ✅
-- US-7 Threshold engine raises/clears alerts; `GET /api/v1/alerts` ✅
-- US-8 `POST /api/v1/assets/{id}/commands` (OPEN_BREAKER, CLOSE_BREAKER, RESET), `POST /api/v1/alerts/{id}/ack` ✅
-- US-9 Frontend polls the API; validation, error handling, unit + controller tests ✅
+**Live control-room dashboard (React + ArcGIS)**
+- **Interactive grid map** built with the ArcGIS Maps SDK for JavaScript (5.x map components)
+- **Live updates every 3 seconds**: colors, readings and alerts refresh on their own; the map updates features in place (no flicker, no re-zoom)
+- **Status at a glance**: color **and** shape **and** size, readable for color-blind users (WCAG 1.4.1), with an auto-generated legend
+- **Asset details and commands**: voltage, load, temperature, last update; **Open breaker / Close breaker / Reset** buttons
+- **Active alerts panel**: CRITICAL first, newest first; click to fly to the asset, **Acknowledge** to dismiss
+- **Resilient**: if the API is briefly unreachable, the last known state stays on screen with a "retrying" banner
+- **Accessible by design**: semantic HTML, ARIA labels, full keyboard support (Tab, Enter, Esc), visible focus rings
 
-## Sprint 3 — AWS + CI/CD + Docs
-- US-10 Frontend on S3 + CloudFront (OAC, private bucket)
-- US-11 API Dockerized on EC2; CloudFront `/api/*` behavior → EC2 origin
-- US-12 GitHub Actions: test on PR, deploy on merge to main
-- US-13 README with architecture diagram, screenshots, live link; AWS Budgets alert at $1
+**Control-system API (Java + Spring Boot)**
+- **Telemetry simulator**: every asset drifts realistically (mean-reverting load, thermal lag, voltage noise), with random overloads, overheating and outages
+- **Status from thresholds**: NORMAL / WARNING / CRITICAL / OFFLINE derived from load and temperature rules, never set randomly
+- **Alerts engine**: raises an alert with a human-readable cause, never duplicates it, escalates WARNING → CRITICAL, clears it on recovery
+- **Operator commands**: open a breaker and the asset stays de-energized until an operator closes it
+- **Consistent errors**: every 400 and 404 is [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem-detail JSON
 
-## Cost guardrails
-- New AWS accounts (post July 15 2025): Free plan = $100–$200 credits, expires at 6 months or when credits run out. EC2 usage draws down credits.
-- Avoid: Application Load Balancer, NAT Gateway, Elastic Beanstalk load-balanced environments, RDS. Watch public IPv4 charges.
-- Set an AWS Budgets alert before launching anything.
+| Asset details and breaker commands | |
+|---|---|
+| ![Asset detail panel with Close breaker and Reset](docs/screenshots/sprint-2-asset-commands.png) | Selecting an asset (on the map or from an alert) highlights it, flies the map to it and opens its live readings. Commands are idempotent and the dashboard refreshes immediately after each one. |
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, TypeScript (strict), Vite 8, ESLint, Vitest |
+| Mapping | ArcGIS Maps SDK for JavaScript 5.2 (`@arcgis/map-components`, `@arcgis/core`) |
+| Backend | Java 21, Spring Boot 4 (Web MVC, Validation, Actuator), Maven, JUnit 5, AssertJ, MockMvc |
+| Cloud (Sprint 3) | AWS S3 + CloudFront, EC2 + Docker, GitHub Actions |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser: React + TypeScript"]
+        UI["GridMap · AlertsPanel · AssetDetailPanel"]
+        Hooks["usePolling (every 3 s)"]
+        Svc["TelemetryService<br/>HTTP client + response validation"]
+        UI --> Hooks --> Svc
+    end
+
+    Svc -- "/api/v1 (Vite proxy in dev)" --> API
+
+    subgraph Backend["Spring Boot control-system API"]
+        API["REST controllers<br/>assets · alerts · commands"]
+        Sim["TelemetrySimulator<br/>@Scheduled every 3 s"]
+        Model["TelemetryModel + StatusRules<br/>(pure functions)"]
+        Alerts["AlertEngine"]
+        Repo[("In-memory asset store<br/>thread-safe")]
+        Cmd["GridCommandService<br/>+ BreakerRegistry"]
+
+        API --> Repo
+        API --> Alerts
+        API --> Cmd
+        Sim --> Model
+        Sim --> Repo
+        Sim --> Alerts
+        Cmd --> Repo
+        Cmd --> Alerts
+    end
+```
+
+Design choices worth knowing:
+- **Programming to an interface**: the UI depends on `TelemetryService`, not on where data comes from. Switching from mock data to the live API changed one line (`services/index.ts`).
+- **Functional core, imperative shell**: the simulation and alert rules are pure functions with injected randomness and time (`RandomGenerator`, `Clock`), so every test is deterministic. Spring only wires them together and runs the schedule.
+- **Parse, don't validate**: JSON from the API is `unknown` at runtime; `parse.ts` checks every field and fails with the exact path (e.g. `assets[1].telemetry.temperatureC`) instead of crashing a component.
+- **Concurrency**: the simulator thread and HTTP request threads share the store; writes are serialized so a scheduled tick can never overwrite an operator command.
+
+## REST API
+
+Base path: `/api/v1`. Errors use `application/problem+json`.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/assets` | All assets with their latest telemetry, sorted by id |
+| `GET` | `/assets/{id}` | One asset, or 404 |
+| `POST` | `/assets/{id}/commands` | Body `{"type": "OPEN_BREAKER" \| "CLOSE_BREAKER" \| "RESET"}` → updated asset; 400 for invalid input, 404 for unknown asset |
+| `GET` | `/alerts` | Active (unacknowledged) alerts, CRITICAL first, newest first |
+| `POST` | `/alerts/{id}/ack` | Acknowledge an alert → acknowledged alert; 404 if not active |
+
+Simulator settings (`backend/src/main/resources/application.properties`):
+
+| Property | Default | Meaning |
+|---|---|---|
+| `gridpulse.simulator.enabled` | `true` | Turn the scheduled job on/off (off in API tests) |
+| `gridpulse.simulator.interval-ms` | `3000` | Time between ticks |
+| `gridpulse.simulator.fault-probability` | `0.02` | Chance per asset per tick of a fault |
+| `gridpulse.simulator.seed` | *(random)* | Set to replay exactly the same simulation |
+
+## Project structure
+
+```
+gridpulse/
+├── frontend/                React + TypeScript + ArcGIS app
+│   └── src/
+│       ├── types/           Domain model (Asset, Telemetry, Alert, CommandType)
+│       ├── services/        TelemetryService interface, HTTP client + validation, mock
+│       ├── config/          Typed, validated environment variables
+│       └── features/        map/, assets/, alerts/, shared/ (usePolling)
+├── backend/                 Spring Boot API (Java 21)
+│   └── src/main/java/com/gridpulse/api/
+│       ├── domain/          Records and enums shared by every package
+│       ├── asset/           Asset repository + GET endpoints
+│       ├── simulation/      Telemetry model, status rules, scheduled simulator
+│       ├── alert/           Alert rules, alert engine, alert endpoints
+│       ├── control/         Operator commands
+│       └── web/             Problem-detail error handling
+└── docs/screenshots/        Screenshots used in this README
+```
+
+## Getting started
+
+**Prerequisites:** Java 21, Node.js 22+, and a free [ArcGIS Location Platform](https://location.arcgis.com/) account.
+
+**1. Backend** (port 8081):
+
+```bash
+cd backend
+./mvnw spring-boot:run          # Windows: .\mvnw.cmd spring-boot:run
+```
+
+**2. Frontend** (port 5173). Create an **API key credential** in your ArcGIS portal with only the **Basemap styles** privilege, restricted to the referrer `http://localhost:5173`, then:
+
+```bash
+cd frontend
+cp .env.example .env.local      # then paste your key into VITE_ARCGIS_API_KEY
+npm install
+npm run dev                     # http://localhost:5173
+```
+
+In development, Vite proxies `/api` to `http://localhost:8081`, so the browser sees a single origin and no CORS setup is needed. The app fails fast with a clear message if the API key is missing.
+
+## Testing
+
+| Suite | Command | What it covers |
+|---|---|---|
+| Backend: 74 tests | `cd backend && ./mvnw test` | Status and alert thresholds (boundary values), telemetry model with seeded randomness, simulator with a fake repository and fixed clock, alert de-duplication / escalation / clearing, controller tests with MockMvc (200 / 400 / 404 problem details) |
+| Frontend: 18 tests | `cd frontend && npm test` | Alert sorting, API response validation, HTTP client error handling |
+
+## Development workflow
+
+- GitHub Flow: one feature branch per user story, pull requests, squash merge into a protected `main`
+- [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`)
+- User stories with acceptance criteria tracked in GitHub Issues, sprint milestones and a Kanban project board
+- Secret scanning on every pull request; API keys never committed
+
+## Roadmap
+
+- [x] **Sprint 1: Map UI** (React, TypeScript, ArcGIS)
+- [x] **Sprint 2: Control system API** (Spring Boot telemetry simulator, threshold alerts, breaker commands, live dashboard)
+- [ ] **Sprint 3: Cloud & CI/CD** (GitHub Actions, AWS S3 + CloudFront, EC2 + Docker)
+
+<details>
+<summary>Sprint 1 screenshot (map UI with mock data)</summary>
+
+![GridPulse Sprint 1 dashboard](docs/screenshots/sprint-1-dashboard.png)
+
+</details>
