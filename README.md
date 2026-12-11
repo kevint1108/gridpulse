@@ -1,4 +1,6 @@
-# GridPulse
+﻿# GridPulse
+
+[![CI](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml)
 
 Geospatial smart-grid monitoring and control dashboard. Operators see every substation, transformer and feeder on an interactive map, colored by **live** health, get alerts the moment a threshold is crossed, and can open or close breakers from the browser.
 
@@ -151,13 +153,14 @@ In development, Vite proxies `/api` to `http://localhost:8081`, so the browser s
 - GitHub Flow: one feature branch per user story, pull requests, squash merge into a protected `main`
 - [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`)
 - User stories with acceptance criteria tracked in GitHub Issues, sprint milestones and a Kanban project board
+- **Continuous integration** (GitHub Actions): every pull request runs the backend build and 74 tests, plus frontend lint, 18 unit tests, type check and build
 - Secret scanning on every pull request; API keys never committed
 
 ## Roadmap
 
 - [x] **Sprint 1: Map UI** (React, TypeScript, ArcGIS)
 - [x] **Sprint 2: Control system API** (Spring Boot telemetry simulator, threshold alerts, breaker commands, live dashboard)
-- [ ] **Sprint 3: Cloud & CI/CD** (GitHub Actions, AWS S3 + CloudFront, EC2 + Docker)
+- [ ] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI ✅, AWS S3 + CloudFront, EC2 + Docker)
 
 <details>
 <summary>Sprint 1 screenshot (map UI with mock data)</summary>
