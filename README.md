@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml)
 
-**Live demo (frontend):** https://d3d13duls8afi1.cloudfront.net · the control-system API is not deployed yet, so the live site shows the map with an "API unavailable" message until Sprint 3 (US-11) ships.
+**Live demo:** https://d3d13duls8afi1.cloudfront.net (React app on S3 + CloudFront, Spring Boot API in Docker on EC2, same HTTPS origin)
 
 Geospatial smart-grid monitoring and control dashboard. Operators see every substation, transformer and feeder on an interactive map, colored by **live** health, get alerts the moment a threshold is crossed, and can open or close breakers from the browser.
 
 ![GridPulse live dashboard: active alerts, map and asset commands](docs/screenshots/sprint-2-live-dashboard.png)
 
-> **Status:** Sprint 2 of 3 complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 adds CI/CD (done) and deploys to AWS (frontend live on S3 + CloudFront; API on EC2 in progress).
+> **Status:** All 3 sprints complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 added CI/CD and an AWS deployment: the whole stack is live.
 
 ## Features
 
@@ -39,7 +39,7 @@ Geospatial smart-grid monitoring and control dashboard. Operators see every subs
 | Frontend | React 19, TypeScript (strict), Vite 8, ESLint, Vitest |
 | Mapping | ArcGIS Maps SDK for JavaScript 5.2 (`@arcgis/map-components`, `@arcgis/core`) |
 | Backend | Java 21, Spring Boot 4 (Web MVC, Validation, Actuator), Maven, JUnit 5, AssertJ, MockMvc |
-| Cloud (Sprint 3) | AWS S3 + CloudFront, EC2 + Docker, GitHub Actions |
+| Cloud | AWS S3 + CloudFront, EC2 + Docker, GitHub Actions |
 
 ## Architecture
 
@@ -148,14 +148,17 @@ In development, Vite proxies `/api` to `http://localhost:8081`, so the browser s
 ```mermaid
 flowchart LR
     User["Browser"] -- HTTPS --> CF["CloudFront<br/>(CDN, TLS)"]
-    CF -- "Origin Access Control (signed requests)" --> S3[("S3 bucket<br/>private, Block Public Access ON")]
+    CF -- "default (*)<br/>Origin Access Control" --> S3[("S3 bucket<br/>private React build")]
+    CF -- "/api/*<br/>no caching, all methods" --> EC2["EC2 t3.micro<br/>Docker: Spring Boot API :8081"]
 ```
 
-- **Static hosting:** `npm run build` output (`frontend/dist`) is uploaded to a **private** S3 bucket. Only CloudFront can read it, through **Origin Access Control**; the bucket itself is never public.
-- **CDN + HTTPS:** CloudFront serves the site over HTTPS with `index.html` as the default root object.
-- **API key safety:** the ArcGIS key is baked into the bundle at build time (it is public by nature), so it is restricted to the **Basemap styles** privilege and to two referrers: `http://localhost:5173` and the CloudFront domain.
-- **Cache busting:** Vite fingerprints every asset (`index-<hash>.js`), so only `index.html` can go stale. After each upload, create a CloudFront invalidation for `/*`.
-- **Cost:** within the AWS Free plan; no WAF, no custom domain.
+- **One origin for the browser:** CloudFront routes `/api/*` to the API and everything else to S3, so the production app calls the same relative `/api/v1` URLs as in development. No CORS configuration is needed.
+- **Static hosting:** `npm run build` output (`frontend/dist`) lives in a **private** S3 bucket. Only CloudFront can read it, through **Origin Access Control**.
+- **API hosting:** the backend runs as a Docker container (multi-stage `backend/Dockerfile`: JDK build stage, JRE-only non-root runtime) on an Amazon Linux 2023 EC2 instance, with `--restart unless-stopped`.
+- **Network lockdown:** the instance's security group allows port 8081 **only from the CloudFront origin-facing prefix list**, and SSH only from EC2 Instance Connect. Nothing is open to `0.0.0.0/0`.
+- **Caching:** `/api/*` uses `CachingDisabled` (telemetry changes every 3 s). Vite fingerprints every static asset (`index-<hash>.js`), so only `index.html` can go stale: invalidate `/*` after each frontend upload.
+- **API key safety:** the ArcGIS key is public by nature (it ships in the bundle), so it only has the **Basemap styles** privilege and is restricted to the `localhost` and CloudFront referrers.
+- **Cost guardrails:** AWS Free plan credits, a monthly AWS Budget alert, `t3.micro` with **standard** CPU credits (no surprise burst charges), no WAF, no custom domain.
 
 Redeploy the frontend:
 
@@ -163,6 +166,15 @@ Redeploy the frontend:
 cd frontend
 npm run build
 # upload the *contents* of dist/ to the S3 bucket, then invalidate /* in CloudFront
+```
+
+Redeploy the API (on the EC2 instance):
+
+```bash
+cd gridpulse && git pull
+cd backend && docker build -t gridpulse-api .
+docker rm -f gridpulse-api
+docker run -d --name gridpulse-api --restart unless-stopped -p 8081:8081 -m 700m gridpulse-api
 ```
 
 ## Testing
@@ -184,7 +196,7 @@ npm run build
 
 - [x] **Sprint 1: Map UI** (React, TypeScript, ArcGIS)
 - [x] **Sprint 2: Control system API** (Spring Boot telemetry simulator, threshold alerts, breaker commands, live dashboard)
-- [ ] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI ✅, AWS S3 + CloudFront ✅, EC2 + Docker)
+- [x] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI, AWS S3 + CloudFront, Docker on EC2 behind CloudFront)
 
 <details>
 <summary>Sprint 1 screenshot (map UI with mock data)</summary>
