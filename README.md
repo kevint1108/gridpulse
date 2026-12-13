@@ -2,11 +2,13 @@
 
 [![CI](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml)
 
+**Live demo (frontend):** https://d3d13duls8afi1.cloudfront.net · the control-system API is not deployed yet, so the live site shows the map with an "API unavailable" message until Sprint 3 (US-11) ships.
+
 Geospatial smart-grid monitoring and control dashboard. Operators see every substation, transformer and feeder on an interactive map, colored by **live** health, get alerts the moment a threshold is crossed, and can open or close breakers from the browser.
 
 ![GridPulse live dashboard: active alerts, map and asset commands](docs/screenshots/sprint-2-live-dashboard.png)
 
-> **Status:** Sprint 2 of 3 complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 adds CI/CD and deploys to AWS.
+> **Status:** Sprint 2 of 3 complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 adds CI/CD (done) and deploys to AWS (frontend live on S3 + CloudFront; API on EC2 in progress).
 
 ## Features
 
@@ -141,6 +143,28 @@ npm run dev                     # http://localhost:5173
 
 In development, Vite proxies `/api` to `http://localhost:8081`, so the browser sees a single origin and no CORS setup is needed. The app fails fast with a clear message if the API key is missing.
 
+## Deployment (AWS)
+
+```mermaid
+flowchart LR
+    User["Browser"] -- HTTPS --> CF["CloudFront<br/>(CDN, TLS)"]
+    CF -- "Origin Access Control (signed requests)" --> S3[("S3 bucket<br/>private, Block Public Access ON")]
+```
+
+- **Static hosting:** `npm run build` output (`frontend/dist`) is uploaded to a **private** S3 bucket. Only CloudFront can read it, through **Origin Access Control**; the bucket itself is never public.
+- **CDN + HTTPS:** CloudFront serves the site over HTTPS with `index.html` as the default root object.
+- **API key safety:** the ArcGIS key is baked into the bundle at build time (it is public by nature), so it is restricted to the **Basemap styles** privilege and to two referrers: `http://localhost:5173` and the CloudFront domain.
+- **Cache busting:** Vite fingerprints every asset (`index-<hash>.js`), so only `index.html` can go stale. After each upload, create a CloudFront invalidation for `/*`.
+- **Cost:** within the AWS Free plan; no WAF, no custom domain.
+
+Redeploy the frontend:
+
+```bash
+cd frontend
+npm run build
+# upload the *contents* of dist/ to the S3 bucket, then invalidate /* in CloudFront
+```
+
 ## Testing
 
 | Suite | Command | What it covers |
@@ -160,7 +184,7 @@ In development, Vite proxies `/api` to `http://localhost:8081`, so the browser s
 
 - [x] **Sprint 1: Map UI** (React, TypeScript, ArcGIS)
 - [x] **Sprint 2: Control system API** (Spring Boot telemetry simulator, threshold alerts, breaker commands, live dashboard)
-- [ ] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI ✅, AWS S3 + CloudFront, EC2 + Docker)
+- [ ] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI ✅, AWS S3 + CloudFront ✅, EC2 + Docker)
 
 <details>
 <summary>Sprint 1 screenshot (map UI with mock data)</summary>
