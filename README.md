@@ -1,6 +1,7 @@
 ﻿# GridPulse
 
 [![CI](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/kevint1108/gridpulse/actions/workflows/ci.yml)
+[![Deploy](https://github.com/kevint1108/gridpulse/actions/workflows/deploy.yml/badge.svg)](https://github.com/kevint1108/gridpulse/actions/workflows/deploy.yml)
 
 **Live demo:** https://d3d13duls8afi1.cloudfront.net (React app on S3 + CloudFront, Spring Boot API in Docker on EC2, same HTTPS origin)
 
@@ -8,7 +9,7 @@ Geospatial smart-grid monitoring and control dashboard. Operators see every subs
 
 ![GridPulse live dashboard: active alerts, map and asset commands](docs/screenshots/sprint-2-live-dashboard.png)
 
-> **Status:** All 3 sprints complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 added CI/CD and an AWS deployment: the whole stack is live.
+> **Status:** All 3 sprints complete. The React map runs against a live Java Spring Boot control-system API with a telemetry simulator, threshold alerts and operator commands. Sprint 3 added CI, an AWS deployment and continuous deployment: every green merge to `main` ships itself to the live site.
 
 ## Features
 
@@ -39,7 +40,8 @@ Geospatial smart-grid monitoring and control dashboard. Operators see every subs
 | Frontend | React 19, TypeScript (strict), Vite 8, ESLint, Vitest |
 | Mapping | ArcGIS Maps SDK for JavaScript 5.2 (`@arcgis/map-components`, `@arcgis/core`) |
 | Backend | Java 21, Spring Boot 4 (Web MVC, Validation, Actuator), Maven, JUnit 5, AssertJ, MockMvc |
-| Cloud | AWS S3 + CloudFront, EC2 + Docker, GitHub Actions |
+| Cloud | AWS S3 + CloudFront, EC2 + Docker, IAM (OIDC), Systems Manager |
+| CI/CD | GitHub Actions (CI on every PR, deploy on green `main`), GitHub Container Registry |
 
 ## Architecture
 
@@ -118,6 +120,7 @@ gridpulse/
 │       ├── alert/           Alert rules, alert engine, alert endpoints
 │       ├── control/         Operator commands
 │       └── web/             Problem-detail error handling
+├── .github/workflows/       ci.yml (tests on every PR) · deploy.yml (CD to AWS)
 └── docs/screenshots/        Screenshots used in this README
 ```
 
