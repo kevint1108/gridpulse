@@ -156,26 +156,27 @@ flowchart LR
 - **Static hosting:** `npm run build` output (`frontend/dist`) lives in a **private** S3 bucket. Only CloudFront can read it, through **Origin Access Control**.
 - **API hosting:** the backend runs as a Docker container (multi-stage `backend/Dockerfile`: JDK build stage, JRE-only non-root runtime) on an Amazon Linux 2023 EC2 instance, with `--restart unless-stopped`.
 - **Network lockdown:** the instance's security group allows port 8081 **only from the CloudFront origin-facing prefix list**, and SSH only from EC2 Instance Connect. Nothing is open to `0.0.0.0/0`.
-- **Caching:** `/api/*` uses `CachingDisabled` (telemetry changes every 3 s). Vite fingerprints every static asset (`index-<hash>.js`), so only `index.html` can go stale: invalidate `/*` after each frontend upload.
+- **Caching:** `/api/*` uses `CachingDisabled` (telemetry changes every 3 s). Vite fingerprints every static asset (`index-<hash>.js`), so those are cached for a year while `index.html` is served with `no-cache`; each deploy also invalidates CloudFront.
 - **API key safety:** the ArcGIS key is public by nature (it ships in the bundle), so it only has the **Basemap styles** privilege and is restricted to the `localhost` and CloudFront referrers.
 - **Cost guardrails:** AWS Free plan credits, a monthly AWS Budget alert, `t3.micro` with **standard** CPU credits (no surprise burst charges), no WAF, no custom domain.
 
-Redeploy the frontend:
+### Continuous deployment
 
-```bash
-cd frontend
-npm run build
-# upload the *contents* of dist/ to the S3 bucket, then invalidate /* in CloudFront
+Every merge to `main` deploys itself ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)):
+
+```mermaid
+flowchart LR
+    PR["Pull request"] --> CI["CI<br/>tests, lint, build"]
+    CI -- "green on main" --> Deploy["Deploy workflow"]
+    Deploy -- "OIDC, short-lived role" --> AWS["AWS"]
+    Deploy --> FE["Frontend: build, S3 sync,<br/>CloudFront invalidation"]
+    Deploy --> BE["API: Docker image to GHCR,<br/>restart on EC2 via SSM,<br/>wait for /actuator/health"]
 ```
 
-Redeploy the API (on the EC2 instance):
-
-```bash
-cd gridpulse && git pull
-cd backend && docker build -t gridpulse-api .
-docker rm -f gridpulse-api
-docker run -d --name gridpulse-api --restart unless-stopped -p 8081:8081 -m 700m gridpulse-api
-```
+- **Only green code ships:** the workflow is triggered by a successful CI run on `main` (`workflow_run`), and checks out the exact commit CI tested. It can also be started by hand.
+- **No stored AWS keys:** GitHub Actions signs in with **OIDC**. The IAM role trusts only `repo:kevint1108/gridpulse:ref:refs/heads/main` and is limited to one S3 bucket, one CloudFront distribution and SSM commands on one instance.
+- **Frontend:** built with the ArcGIS key from a repository secret; hashed assets are uploaded with a one-year immutable cache, `index.html` with `no-cache`; then CloudFront is invalidated.
+- **API:** the image is built on GitHub's runner, tagged with the commit SHA and pushed to GitHub Container Registry. An SSM Run Command pulls it on the EC2 instance, swaps the container and waits for `/actuator/health`; if the API does not come up, the job fails and prints the container log. No SSH port is used.
 
 ## Testing
 
@@ -190,13 +191,14 @@ docker run -d --name gridpulse-api --restart unless-stopped -p 8081:8081 -m 700m
 - [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`)
 - User stories with acceptance criteria tracked in GitHub Issues, sprint milestones and a Kanban project board
 - **Continuous integration** (GitHub Actions): every pull request runs the backend build and 74 tests, plus frontend lint, 18 unit tests, type check and build
+- **Continuous deployment**: a green CI run on `main` deploys the frontend and the API to AWS with OIDC (no stored keys)
 - Secret scanning on every pull request; API keys never committed
 
 ## Roadmap
 
 - [x] **Sprint 1: Map UI** (React, TypeScript, ArcGIS)
 - [x] **Sprint 2: Control system API** (Spring Boot telemetry simulator, threshold alerts, breaker commands, live dashboard)
-- [x] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI, AWS S3 + CloudFront, Docker on EC2 behind CloudFront)
+- [x] **Sprint 3: Cloud & CI/CD** (GitHub Actions CI and CD with OIDC, AWS S3 + CloudFront, Docker on EC2 behind CloudFront)
 
 <details>
 <summary>Sprint 1 screenshot (map UI with mock data)</summary>
