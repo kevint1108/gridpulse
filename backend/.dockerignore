@@ -1,0 +1,10 @@
+# Keep the build context small and reproducible.
+target/
+.idea/
+.vscode/
+*.iml
+.git/
+.gitignore
+.gitattributes
+Dockerfile
+.dockerignore
